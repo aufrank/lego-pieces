@@ -16,9 +16,9 @@ uv run gallery-dl \
     --config gallery-dl.conf \
     --cookies-from-browser "$BROWSER" \
     --filter "extension not in ('jpg', 'jpeg', 'png', 'gif', 'webp')" \
-    "$COLLECTION_URL"
+    "$COLLECTION_URL" || echo "gallery-dl reported errors (videos it can't fetch are expected); see above"
 
 echo
-echo "Posts downloaded: $(find data/raw -name post.json | wc -l | tr -d ' ') / 133"
+echo "Posts downloaded: $(find data/raw -name post.json | wc -l | tr -d ' ')"
 echo "Files by type:"
 find data/raw -type f ! -name post.json | sed 's/.*\.//' | sort | uniq -c | sort -rn
