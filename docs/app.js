@@ -16,6 +16,7 @@ let BUILDS = new Map();   // id -> build
 let AVAIL = new Map();    // part -> Set of colors it's made in
 let S = defaultState();
 let lastOrder = null;
+let THUMBS = new Map();   // Student Scissors build id -> picture URL (decrypted from thumbs.enc.json)
 
 function defaultState() {
   return { sel: [], per: {}, glob: [], spec: { SS: 0, BM: 0 }, cov: 0.75, joint: "cheapest", fallback: true, cond: "X",
@@ -67,6 +68,27 @@ async function unlock(pass, remember) {
   try { data = await decrypt(enc, pass); } catch { throw new Error("That passphrase didn't work."); }
   if (remember) store.set(PASS_KEY, pass); else store.del(PASS_KEY);
   start(data);
+  loadThumbs(pass);
+}
+
+// Student Scissors pictures come from the paid PDFs, so they're encrypted too. They load after the
+// page is usable; BrickMecha pictures are public video thumbnails.
+async function loadThumbs(pass) {
+  try {
+    const res = await fetch("thumbs.enc.json", { cache: "no-cache" });
+    if (!res.ok) return;
+    const pics = await decrypt(await res.json(), pass);
+    for (const [id, b64] of Object.entries(pics)) {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      THUMBS.set(id, URL.createObjectURL(new Blob([bytes], { type: "image/webp" })));
+    }
+    renderPicker();
+    renderSelected();
+  } catch { /* no pictures; the picker still works */ }
+}
+function thumb(b) {
+  const src = b.s === "SS" ? THUMBS.get(b.id) : b.y && `https://img.youtube.com/vi/${encodeURIComponent(b.y)}/mqdefault.jpg`;
+  return `<span class="thumb ${b.s}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`;
 }
 
 // ---------- data helpers ----------
@@ -211,6 +233,7 @@ function renderPicker() {
   $("#buildList").innerHTML = list.map((b) => {
     const swatches = visibleColors(b).slice(0, 6).map(([c]) => swatch(c)).join("");
     return `<li><button type="button" data-build="${esc(b.id)}" aria-pressed="${chosen.has(b.id)}">
+      ${thumb(b)}
       <span class="title" title="${esc(b.t)}">${esc(b.t)}</span>
       <span class="add" aria-hidden="true">${chosen.has(b.id) ? "✓" : "+"}</span>
       <span class="meta"><span class="badge ${b.s}">${b.s === "SS" ? "SS" : "BM"}</span>${b.p} pcs <span class="swatches">${swatches}</span></span>
@@ -257,6 +280,7 @@ function renderSelected() {
     }).join("");
     const extras = [k.f && `${k.f} joint pieces (any color)`, k.x && `${k.x} kept as designed (special finish, tires, printed)`].filter(Boolean).join(" · ");
     return `<article class="card">
+      ${thumb(b)}
       <div class="card-head"><span class="badge ${b.s}">${b.s}</span><span class="name">${esc(b.t)}</span>
         <button type="button" class="icon" data-remove="${esc(id)}" aria-label="Remove ${esc(b.t)}">✕</button></div>
       <div class="card-meta">${b.p} pieces${extras ? " · " + extras : ""} · <a href="${esc(b.u)}" target="_blank" rel="noopener">instructions</a></div>

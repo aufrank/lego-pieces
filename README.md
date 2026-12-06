@@ -134,6 +134,11 @@ writes `docs/data.enc.json`, AES-GCM encrypted with a key derived from the passp
 `data/site-passphrase.txt` (gitignored; a random one is created on first run, and you can
 replace it with your own). The page asks for the passphrase once per device.
 
+The build picker shows a picture of each build. Student Scissors pictures are the finished model
+from the last page of each instructions PDF, so `export-site` encrypts them the same way into
+`docs/thumbs.enc.json` (only rewritten when a picture changes). BrickMecha pictures are each
+build's public YouTube thumbnail, loaded straight from YouTube.
+
 ```bash
 uv run export-site                                     # after refreshing data, re-export
 python3 -m http.server 8765 --directory docs           # try it at http://localhost:8765
