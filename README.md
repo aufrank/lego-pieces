@@ -16,6 +16,13 @@ uv run crawl-brickmecha      # BrickMecha build pages (5 s between requests, per
 uv run fetch-rebrickable     # Rebrickable catalog: which colors each part comes in, how common each is
 ```
 
+BrickMecha now asks scripts to confirm they aren't robots, so `crawl-brickmecha` may find nothing.
+To add a build by hand, open it in your browser, save the page as HTML, and import it:
+
+```bash
+uv run import-brickmecha ~/Downloads/"Doomwing Mini.html"   # any file name; --replace to overwrite
+```
+
 The first two skip what they already have; `fetch-rebrickable` downloads a fresh copy (~16 MB).
 
 ## Rankings and core kit

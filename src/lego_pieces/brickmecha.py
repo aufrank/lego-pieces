@@ -5,6 +5,12 @@ here waits that long. Build pages are cached under data/brickmecha/html, so
 re-running only fetches builds it hasn't seen.
 
     uv run crawl-brickmecha
+
+The site now asks scripts to confirm they aren't robots, so the crawl may find
+nothing. To add a build by hand, open it in your browser, save the page, and
+import the saved file (any file name works):
+
+    uv run import-brickmecha ~/Downloads/"Doomwing Mini.html"
 """
 
 from __future__ import annotations
@@ -100,3 +106,44 @@ def main() -> None:
         (args.out / f"moc-{moc:04d}.html").write_text(page, encoding="utf-8")
         print(f"  [{i}/{len(todo)}] MOC {moc}: {sum(q for *_, q in parsed.rows)} pcs  {parsed.title[:60]}", flush=True)
     print("done", flush=True)
+
+
+def moc_number(page: str) -> int:
+    """The build number of a saved page, from its canonical link, share link or title."""
+    for pattern in (r'<link rel="canonical"[^>]*moc-no=(\d+)', r'property="og:url"[^>]*moc-no=(\d+)',
+                    r"<title>[^<]*\bMOC (\d+)\b"):
+        if match := re.search(pattern, page):
+            return int(match.group(1))
+    raise ValueError("can't find a build number (is this a BrickMecha build page?)")
+
+
+def import_main() -> None:
+    parser = argparse.ArgumentParser(description="Add BrickMecha build pages saved from your browser.")
+    parser.add_argument("pages", nargs="+", type=Path, help="saved .html files, any names")
+    parser.add_argument("--out", type=Path, default=Path("data/brickmecha/html"))
+    parser.add_argument("--replace", action="store_true", help="overwrite builds that are already saved")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    added = 0
+    for path in args.pages:
+        try:
+            page = path.read_text(encoding="utf-8", errors="replace")
+            if 'name="robot_verify"' in page:
+                raise ValueError("this is the site's \"I am not a robot\" page; click through, then save the build page")
+            moc = moc_number(page)
+            parsed = parse_moc(moc, page)
+            if not parsed.rows:
+                raise ValueError("no parts table found; save the page as HTML with the parts list showing")
+        except (OSError, ValueError, AttributeError) as err:
+            print(f"  skipped {path.name}: {err}")
+            continue
+        target = args.out / f"moc-{moc:04d}.html"
+        if target.exists() and not args.replace:
+            print(f"  already have MOC {moc} ({parsed.title[:50]}); use --replace to overwrite")
+            continue
+        target.write_text(page, encoding="utf-8")
+        added += 1
+        print(f"  MOC {moc}: {len(parsed.rows)} lots, {sum(q for *_, q in parsed.rows)} pcs  {parsed.title[:60]}")
+    print(f"{added} of {len(args.pages)} imported"
+          + ("; run `uv run export-site` to put them on the website" if added else ""))
