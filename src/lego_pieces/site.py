@@ -29,7 +29,7 @@ from lego_pieces import rebrickable, thumbs
 from lego_pieces.catalog import STUDENT_SCISSORS, load_catalog
 from lego_pieces.rebrickable import RebrickableCatalog
 from lego_pieces.recolor import INFEASIBLE, Pricing
-from lego_pieces.roles import accent_colors, is_neutral_color, lot_kind
+from lego_pieces.roles import accent_colors, is_fixed_color, is_fixed_part, is_neutral_color, lot_kind
 from lego_pieces.stock_kit import is_moving
 
 PASSPHRASE_FILE = Path("data/site-passphrase.txt")
@@ -37,6 +37,21 @@ OUT = Path("docs/data.enc.json")
 THUMBS_OUT = Path("docs/thumbs.enc.json")
 ITERATIONS = 310_000
 KIND_CODES = {"visible": "v", "free": "f", "fixed": "x"}
+
+
+def kind_code(lot, build, catalog, accents) -> str:
+    """v visible, f free (joint), x kept as designed, s special finish.
+
+    "s" lots are kept as designed unless you choose a plain color for that finish on
+    one build (a pearl-gold shell, say). Only the finish is the reason they're kept:
+    tires, printed parts, rubber and parts without a BrickLink id stay "x".
+    """
+    kind = lot_kind(lot, build, catalog, accents)
+    info = catalog.parts[lot]
+    if (kind == "fixed" and is_fixed_color(info.color_name) and "rubber" not in info.color_name.lower()
+            and not is_fixed_part(info.name) and not lot[0].startswith("ldraw:")):
+        return "s"
+    return KIND_CODES[kind]
 
 
 def rgb_by_name(data_dir: Path = rebrickable.DATA_DIR) -> dict[str, str]:
@@ -64,7 +79,7 @@ def build_bundle() -> dict:
         return rgbs.get((rb_names.get(rb_id) or name).lower()) or rgbs.get(name.lower()) or "999999"
 
     color_table = {
-        color: {"n": pricing.names.get(color, name), "rgb": rgb(color, name), "t": name.startswith("Trans"),
+        color: {"n": pricing.names.get(color, name), "rgb": rgb(color, name), "t": "trans-" in name.lower(),
                 "g": is_neutral_color(name), "sel": color in pricing.choices}
         for color, name in colors.items()
     }
@@ -93,7 +108,7 @@ def build_bundle() -> dict:
             "d": build.published,
             "p": build.pieces,
             **({"y": video} if video else {}),
-            "l": [[item, color, qty, KIND_CODES[lot_kind((item, color), build, catalog, accents)]]
+            "l": [[item, color, qty, kind_code((item, color), build, catalog, accents)]
                   for (item, color), qty in sorted(build.lots.items())],
         })
     return {"generated": date.today().isoformat(), "colors": color_table, "parts": parts, "builds": builds}

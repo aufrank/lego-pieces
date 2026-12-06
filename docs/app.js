@@ -103,11 +103,12 @@ function colorsOfKind(b, kinds) {
   return [...pcs.entries()].sort((a, z) => z[1] - a[1]);
 }
 const visibleColors = (b) => colorsOfKind(b, "v");   // colors you can swap
-const fixedColors = (b) => colorsOfKind(b, "x");     // special finishes, tires, printed: kept as designed
-const shownColors = (b) => colorsOfKind(b, "vx");    // what the build looks like
+const fixedColors = (b) => colorsOfKind(b, "x");     // tires, printed, rubber: always kept as designed
+const finishColors = (b) => colorsOfKind(b, "s");    // special finishes: kept unless this build swaps them
+const shownColors = (b) => colorsOfKind(b, "vxs");   // what the build looks like
 function kindCounts(b) {
-  const out = { v: 0, f: 0, x: 0 };
-  for (const [, , qty, kind] of b.l) out[kind] += qty;
+  const out = { v: 0, f: 0, x: 0, s: 0 };
+  for (const [, , qty, kind] of b.l) out[kind] = (out[kind] || 0) + qty;
   return out;
 }
 function globalMap() {
@@ -122,17 +123,19 @@ function buildMap(b, gmap) {
 }
 
 // Resolve one lot to the color it'll be bought in. note: "kept" (swap color doesn't exist, fell back) or "notmade".
-function resolveLot(part, color, kind, map) {
+// Special finishes ("s") only move when that build itself swaps them (`per`), never from an all-builds swap.
+function resolveLot(part, color, kind, map, per) {
   if (kind === "x") return { color, note: null };
-  const target = kind === "f" && S.joint === "cheapest" ? (partOf(part).k || color) : (map.get(color) || color);
+  const target = kind === "s" ? (per?.[color] || color)
+    : kind === "f" && S.joint === "cheapest" ? (partOf(part).k || color) : (map.get(color) || color);
   if (target === color || isAvailable(part, target)) return { color: target, note: null };
   return S.fallback ? { color, note: "kept", wanted: target } : { color: target, note: "notmade" };
 }
 
-function demandOf(b, map, notes) {
+function demandOf(b, map, notes, per) {
   const out = new Map();
   for (const [part, color, qty, kind] of b.l) {
-    const r = resolveLot(part, color, kind, map);
+    const r = resolveLot(part, color, kind, map, per);
     const key = `${part}|${r.color}`;
     out.set(key, (out.get(key) || 0) + qty);
     if (r.note && notes) notes.push({ build: b, part, from: color, to: r.wanted || r.color, qty, note: r.note });
@@ -201,10 +204,12 @@ function computeOrder() {
   for (const id of S.sel) {
     const b = BUILDS.get(id);
     const map = buildMap(b, gmap);
+    const per = S.per[id] || {};
     const byTarget = new Map();
-    for (const [color] of visibleColors(b)) {
-      const t = map.get(color) || color;
-      byTarget.set(t, [...(byTarget.get(t) || []), color]);
+    const moves = [...visibleColors(b).map(([color]) => [color, map.get(color) || color]),
+                   ...finishColors(b).map(([color]) => [color, per[color] || color])];
+    for (const [color, t] of moves) {
+      if (!byTarget.get(t)?.includes(color)) byTarget.set(t, [...(byTarget.get(t) || []), color]);
     }
     for (const [t, froms] of byTarget) {
       if (froms.length > 1) {
@@ -213,7 +218,7 @@ function computeOrder() {
         warnings.push(`${esc(b.t)}: ${list} ${names.length === 2 ? "both" : "all"} become ${esc(colorOf(t).n)}, so those areas merge.`);
       }
     }
-    for (const [key, qty] of demandOf(b, map, notes)) add(key, qty, "sel");
+    for (const [key, qty] of demandOf(b, map, notes, per)) add(key, qty, "sel");
   }
   for (const [key, qty] of specStock(gmap)) add(key, qty, "spec");
   return { lines: [...lines.values()], notes, warnings };
@@ -246,7 +251,7 @@ function renderPicker() {
 
 // Options for a color's replacement. For a build's own swap, "" means "follow the all-builds swap, if any",
 // and choosing the original color keeps it for this build even when an all-builds swap exists.
-function colorOptions(fromColor, current, { perBuild = true, globalTo = null } = {}) {
+function colorOptions(fromColor, current, { perBuild = true, globalTo = null, keepLabel = "as designed" } = {}) {
   const trans = colorOf(fromColor).t;
   const targets = Object.entries(D.colors).filter(([, c]) => c.sel && c.t === trans).sort((a, z) => a[1].n.localeCompare(z[1].n));
   const opts = [];
@@ -254,7 +259,7 @@ function colorOptions(fromColor, current, { perBuild = true, globalTo = null } =
     opts.push(globalTo
       ? `<option value="">${esc(colorOf(globalTo).n)} (all-builds swap)</option>
          <option value="${esc(fromColor)}"${current === fromColor ? " selected" : ""}>${esc(colorOf(fromColor).n)} (keep for this build)</option>`
-      : `<option value="">${esc(colorOf(fromColor).n)} (as designed)</option>`);
+      : `<option value="">${esc(colorOf(fromColor).n)} (${keepLabel})</option>`);
   }
   for (const [id, c] of targets) {
     if (perBuild && id === fromColor) continue;
@@ -285,10 +290,20 @@ function renderSelected() {
         <span class="from">${swatch(color)}<span class="cname">${esc(colorOf(color).n)}</span><span class="pcs">${pcs}</span></span>
         <span class="to kept">kept as designed</span>
       </div>`;
+    // A special finish stays as designed until you pick a plain color for it on this build.
+    const finishRow = ([color, pcs]) => {
+      const own = per[color] || "";
+      return `<div class="swap-row">
+        <span class="from">${swatch(color)}<span class="cname">${esc(colorOf(color).n)}</span><span class="pcs">${pcs}</span></span>
+        <span class="to">${swatch(own || color)}<select data-per="${esc(id)}" data-from="${esc(color)}" aria-label="Plain color to use instead of ${esc(colorOf(color).n)} in ${esc(b.t)}">${colorOptions(color, own, { keepLabel: "special finish, kept" })}</select></span>
+      </div>`;
+    };
     // Biggest color first, whether or not it can be swapped, so the list reads like the model looks.
-    const rows = [...visibleColors(b).map((c) => [c, swapRow]), ...fixedColors(b).map((c) => [c, keptRow])]
+    const rows = [...visibleColors(b).map((c) => [c, swapRow]), ...finishColors(b).map((c) => [c, finishRow]),
+                  ...fixedColors(b).map((c) => [c, keptRow])]
       .sort((a, z) => z[0][1] - a[0][1]).map(([c, row]) => row(c)).join("");
-    const extras = [k.f && `${k.f} joint pieces (any color)`, k.x && `${k.x} kept as designed (special finish, tires, printed)`].filter(Boolean).join(" · ");
+    const keptPcs = k.x + finishColors(b).reduce((n, [color, pcs]) => n + (per[color] ? 0 : pcs), 0);
+    const extras = [k.f && `${k.f} joint pieces (any color)`, keptPcs && `${keptPcs} kept as designed (special finish, tires, printed)`].filter(Boolean).join(" · ");
     return `<article class="card">
       ${thumb(b)}
       <div class="card-head"><span class="badge ${b.s}">${b.s}</span><span class="name">${esc(b.t)}</span>
