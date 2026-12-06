@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from lego_pieces import rebrickable
+from lego_pieces import rebrickable, thumbs
 from lego_pieces.catalog import STUDENT_SCISSORS, load_catalog
 from lego_pieces.rebrickable import RebrickableCatalog
 from lego_pieces.recolor import INFEASIBLE, Pricing
@@ -34,6 +34,7 @@ from lego_pieces.stock_kit import is_moving
 
 PASSPHRASE_FILE = Path("data/site-passphrase.txt")
 OUT = Path("docs/data.enc.json")
+THUMBS_OUT = Path("docs/thumbs.enc.json")
 ITERATIONS = 310_000
 KIND_CODES = {"visible": "v", "free": "f", "fixed": "x"}
 
@@ -44,7 +45,8 @@ def rgb_by_name(data_dir: Path = rebrickable.DATA_DIR) -> dict[str, str]:
 
 
 def build_bundle() -> dict:
-    catalog = load_catalog(Path("data/raw"), Path("data/brickmecha/html"))
+    raw_dir, html_dir = Path("data/raw"), Path("data/brickmecha/html")
+    catalog = load_catalog(raw_dir, html_dir)
     if catalog.bridge is None:
         raise SystemExit("needs the Rebrickable catalog: run `uv run fetch-rebrickable`")
     pricing = Pricing(catalog, RebrickableCatalog.load())
@@ -80,6 +82,9 @@ def build_bundle() -> dict:
     builds = []
     for build in catalog.builds:
         accents = accent_colors(build, catalog)
+        video = None
+        if build.source != STUDENT_SCISSORS:
+            video = thumbs.youtube_id((html_dir / build.sources[0]).read_text(encoding="utf-8"))
         builds.append({
             "id": build.build_id,
             "s": "SS" if build.source == STUDENT_SCISSORS else "BM",
@@ -87,15 +92,20 @@ def build_bundle() -> dict:
             "u": build.url,
             "d": build.published,
             "p": build.pieces,
+            **({"y": video} if video else {}),
             "l": [[item, color, qty, KIND_CODES[lot_kind((item, color), build, catalog, accents)]]
                   for (item, color), qty in sorted(build.lots.items())],
         })
     return {"generated": date.today().isoformat(), "colors": color_table, "parts": parts, "builds": builds}
 
 
+def derive_key(passphrase: str, salt: bytes) -> bytes:
+    return PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=ITERATIONS).derive(passphrase.encode())
+
+
 def encrypt(payload: bytes, passphrase: str) -> dict:
     salt, iv = os.urandom(16), os.urandom(12)
-    key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=ITERATIONS).derive(passphrase.encode())
+    key = derive_key(passphrase, salt)
     b64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
     return {"v": 1, "kdf": "PBKDF2-SHA256", "iter": ITERATIONS, "salt": b64(salt), "iv": b64(iv),
             "data": b64(AESGCM(key).encrypt(iv, gzip.compress(payload), None))}
@@ -117,14 +127,43 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--passphrase-file", type=Path, default=PASSPHRASE_FILE)
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--thumbs-out", type=Path, default=THUMBS_OUT)
     args = parser.parse_args()
 
     bundle = build_bundle()
     payload = json.dumps(bundle, separators=(",", ":")).encode()
-    encrypted = encrypt(payload, read_passphrase(args.passphrase_file))
+    passphrase = read_passphrase(args.passphrase_file)
+    encrypted = encrypt(payload, passphrase)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(encrypted))
     sources = {s: sum(b["s"] == s for b in bundle["builds"]) for s in ("SS", "BM")}
     print(f"{len(bundle['builds'])} builds ({sources['SS']} Student Scissors, {sources['BM']} BrickMecha), "
           f"{len(bundle['parts'])} parts, {len(bundle['colors'])} colors; "
           f"{len(payload) / 1024:.0f} KB -> {args.out} ({args.out.stat().st_size / 1024:.0f} KB encrypted)")
+    write_thumbs(bundle, passphrase, args.thumbs_out)
+
+
+def write_thumbs(bundle: dict, passphrase: str, out: Path) -> None:
+    """Pictures of the Student Scissors builds, encrypted like the parts lists (they come from the paid PDFs).
+
+    The file is only rewritten when a picture changed, so refreshing the data doesn't
+    put a new megabyte in git each time.
+    """
+    ids = {b["id"] for b in bundle["builds"] if b["s"] == "SS"}
+    pictures = thumbs.student_scissors_thumbs(Path("data/raw"), ids)
+    payload = json.dumps({k: base64.b64encode(v).decode() for k, v in sorted(pictures.items())},
+                         separators=(",", ":")).encode()
+    if out.exists():
+        try:
+            old = json.loads(out.read_text())
+            key = derive_key(passphrase, base64.b64decode(old["salt"]))
+            current = gzip.decompress(AESGCM(key).decrypt(base64.b64decode(old["iv"]), base64.b64decode(old["data"]), None))
+            if current == payload:
+                print(f"{len(pictures)} build pictures unchanged in {out}")
+                return
+        except Exception:  # noqa: BLE001  (different passphrase or damaged file: rewrite it)
+            pass
+    out.write_text(json.dumps(encrypt(payload, passphrase)))
+    videos = sum("y" in b for b in bundle["builds"])
+    print(f"{len(pictures)} of {len(ids)} Student Scissors pictures -> {out} ({out.stat().st_size / 1024:.0f} KB encrypted); "
+          f"{videos} BrickMecha builds use their video thumbnail")
