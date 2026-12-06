@@ -97,11 +97,14 @@ const partOf = (p) => D.parts[p] || { n: p, m: false, a: [], k: null };
 const swatch = (c) => `<span class="sw${colorOf(c).t ? " trans" : ""}" style="background-color:#${colorOf(c).rgb}" title="${esc(colorOf(c).n)}"></span>`;
 const isAvailable = (part, color) => AVAIL.get(part)?.has(color) ?? false;
 
-function visibleColors(b) {
+function colorsOfKind(b, kinds) {
   const pcs = new Map();
-  for (const [, color, qty, kind] of b.l) if (kind === "v") pcs.set(color, (pcs.get(color) || 0) + qty);
+  for (const [, color, qty, kind] of b.l) if (kinds.includes(kind)) pcs.set(color, (pcs.get(color) || 0) + qty);
   return [...pcs.entries()].sort((a, z) => z[1] - a[1]);
 }
+const visibleColors = (b) => colorsOfKind(b, "v");   // colors you can swap
+const fixedColors = (b) => colorsOfKind(b, "x");     // special finishes, tires, printed: kept as designed
+const shownColors = (b) => colorsOfKind(b, "vx");    // what the build looks like
 function kindCounts(b) {
   const out = { v: 0, f: 0, x: 0 };
   for (const [, , qty, kind] of b.l) out[kind] += qty;
@@ -231,7 +234,7 @@ function renderPicker() {
   const chosen = new Set(S.sel);
   $("#pickerCount").textContent = `${list.length} of ${D.builds.length}`;
   $("#buildList").innerHTML = list.map((b) => {
-    const swatches = visibleColors(b).slice(0, 6).map(([c]) => swatch(c)).join("");
+    const swatches = shownColors(b).slice(0, 6).map(([c]) => swatch(c)).join("");
     return `<li><button type="button" data-build="${esc(b.id)}" aria-pressed="${chosen.has(b.id)}">
       ${thumb(b)}
       <span class="title" title="${esc(b.t)}">${esc(b.t)}</span>
@@ -270,14 +273,21 @@ function renderSelected() {
     const b = BUILDS.get(id);
     const per = S.per[id] || {};
     const k = kindCounts(b);
-    const rows = visibleColors(b).map(([color, pcs]) => {
+    const swapRow = ([color, pcs]) => {
       const own = per[color] || "";
       const effective = own || gmap.get(color) || color;
       return `<div class="swap-row">
         <span class="from">${swatch(color)}<span class="cname">${esc(colorOf(color).n)}</span><span class="pcs">${pcs}</span></span>
         <span class="to">${swatch(effective)}<select data-per="${esc(id)}" data-from="${esc(color)}" aria-label="New color for ${esc(colorOf(color).n)} in ${esc(b.t)}">${colorOptions(color, own, { globalTo: gmap.get(color) })}</select></span>
       </div>`;
-    }).join("");
+    };
+    const keptRow = ([color, pcs]) => `<div class="swap-row">
+        <span class="from">${swatch(color)}<span class="cname">${esc(colorOf(color).n)}</span><span class="pcs">${pcs}</span></span>
+        <span class="to kept">kept as designed</span>
+      </div>`;
+    // Biggest color first, whether or not it can be swapped, so the list reads like the model looks.
+    const rows = [...visibleColors(b).map((c) => [c, swapRow]), ...fixedColors(b).map((c) => [c, keptRow])]
+      .sort((a, z) => z[0][1] - a[0][1]).map(([c, row]) => row(c)).join("");
     const extras = [k.f && `${k.f} joint pieces (any color)`, k.x && `${k.x} kept as designed (special finish, tires, printed)`].filter(Boolean).join(" · ");
     return `<article class="card">
       ${thumb(b)}

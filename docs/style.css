@@ -125,6 +125,7 @@ main {
 .thumb.SS img { object-fit: contain; }
 .card > .thumb { float: right; width: 132px; height: 99px; margin: 0 0 6px 10px; border: 1px solid var(--line); }
 .card .swaps { clear: both; }
+.swap-row .kept { color: var(--muted); font-size: 12px; padding-left: 22px; }
 .build-list button:hover { background: var(--soft); }
 .build-list button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .build-list .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
