@@ -253,9 +253,12 @@ def load_brickmecha(html_dir: Path, catalog: Catalog, resolver: PartResolver) ->
             else:
                 item, known = resolver.item(number)
             color = resolver.color(color_name)
-            if color is None and bridge:
+            if bridge:
                 rb_color = bridge.rb_color_by_name.get(color_name.strip().lower())
-                color = bridge.rb_to_bl_color.get(rb_color)
+                if color is None:
+                    color = bridge.rb_to_bl_color.get(rb_color)
+                elif rb_color is not None:
+                    bridge.bl_to_rb_color.setdefault(color, rb_color)
             if not known:
                 unknown_parts[item] += qty
             if color is None:

@@ -25,6 +25,17 @@ COLOR_ALIASES = {
     "trans-black": "trans-brown",  # LEGO's Trans-Black is BrickLink's Trans-Brown (13)
 }
 
+# BrickLink ids for colors only BrickMecha uses, so no Studio export teaches them. Lowercased name -> id.
+BL_COLOR_IDS = {
+    "trans-green": "20",
+    "pink": "23",
+    "purple": "24",
+    "pearl light gray": "66",
+    "trans-medium blue": "74",
+    "bright pink": "104",
+    "dark brown": "120",
+}
+
 
 def canonical_item(item: str) -> str:
     return BL_MERGED.get(item, item)
@@ -58,4 +69,5 @@ class PartResolver:
 
     def color(self, name: str) -> str | None:
         name = name.strip().lower()
-        return self.color_ids.get(COLOR_ALIASES.get(name, name))
+        name = COLOR_ALIASES.get(name, name)
+        return self.color_ids.get(name) or BL_COLOR_IDS.get(name)
