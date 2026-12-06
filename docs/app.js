@@ -102,12 +102,20 @@ function colorsOfKind(b, kinds) {
   for (const [, color, qty, kind] of b.l) if (kinds.includes(kind)) pcs.set(color, (pcs.get(color) || 0) + qty);
   return [...pcs.entries()].sort((a, z) => z[1] - a[1]);
 }
+// Lots that never swap, and why. ("x" is the reason-less code older data files used.)
+const LOCKED = { w: "tires/wheels", p: "printed", r: "rubber", n: "not on BrickLink", x: "kept as designed" };
+const lockedLabel = (kind) => kind === "n" ? "not on BrickLink, CSV only" : kind === "x" ? LOCKED.x : `${LOCKED[kind]}, not swappable`;
 const visibleColors = (b) => colorsOfKind(b, "v");   // colors you can swap
-const fixedColors = (b) => colorsOfKind(b, "x");     // tires, printed, rubber: always kept as designed
 const finishColors = (b) => colorsOfKind(b, "s");    // special finishes: kept unless this build swaps them
-const shownColors = (b) => colorsOfKind(b, "vxs");   // what the build looks like
+const shownColors = (b) => colorsOfKind(b, "vs" + Object.keys(LOCKED).join(""));   // what the build looks like
+// [color, pieces, kind] for each color + reason that never swaps, biggest first.
+function lockedColors(b) {
+  const pcs = new Map();
+  for (const [, color, qty, kind] of b.l) if (kind in LOCKED) pcs.set(`${color}|${kind}`, (pcs.get(`${color}|${kind}`) || 0) + qty);
+  return [...pcs.entries()].map(([key, n]) => [key.split("|")[0], n, key.split("|")[1]]).sort((a, z) => z[1] - a[1]);
+}
 function kindCounts(b) {
-  const out = { v: 0, f: 0, x: 0, s: 0 };
+  const out = { v: 0, f: 0, s: 0 };
   for (const [, , qty, kind] of b.l) out[kind] = (out[kind] || 0) + qty;
   return out;
 }
@@ -125,7 +133,7 @@ function buildMap(b, gmap) {
 // Resolve one lot to the color it'll be bought in. note: "kept" (swap color doesn't exist, fell back) or "notmade".
 // Special finishes ("s") only move when that build itself swaps them (`per`), never from an all-builds swap.
 function resolveLot(part, color, kind, map, per) {
-  if (kind === "x") return { color, note: null };
+  if (kind in LOCKED) return { color, note: null };
   const target = kind === "s" ? (per?.[color] || color)
     : kind === "f" && S.joint === "cheapest" ? (partOf(part).k || color) : (map.get(color) || color);
   if (target === color || isAvailable(part, target)) return { color: target, note: null };
@@ -286,9 +294,9 @@ function renderSelected() {
         <span class="to">${swatch(effective)}<select data-per="${esc(id)}" data-from="${esc(color)}" aria-label="New color for ${esc(colorOf(color).n)} in ${esc(b.t)}">${colorOptions(color, own, { globalTo: gmap.get(color) })}</select></span>
       </div>`;
     };
-    const keptRow = ([color, pcs]) => `<div class="swap-row">
+    const keptRow = ([color, pcs, kind]) => `<div class="swap-row">
         <span class="from">${swatch(color)}<span class="cname">${esc(colorOf(color).n)}</span><span class="pcs">${pcs}</span></span>
-        <span class="to kept">kept as designed</span>
+        <span class="to kept">${lockedLabel(kind)}</span>
       </div>`;
     // A special finish stays as designed until you pick a plain color for it on this build.
     const finishRow = ([color, pcs]) => {
@@ -300,10 +308,14 @@ function renderSelected() {
     };
     // Biggest color first, whether or not it can be swapped, so the list reads like the model looks.
     const rows = [...visibleColors(b).map((c) => [c, swapRow]), ...finishColors(b).map((c) => [c, finishRow]),
-                  ...fixedColors(b).map((c) => [c, keptRow])]
+                  ...lockedColors(b).map((c) => [c, keptRow])]
       .sort((a, z) => z[0][1] - a[0][1]).map(([c, row]) => row(c)).join("");
-    const keptPcs = k.x + finishColors(b).reduce((n, [color, pcs]) => n + (per[color] ? 0 : pcs), 0);
-    const extras = [k.f && `${k.f} joint pieces (any color)`, keptPcs && `${keptPcs} kept as designed (special finish, tires, printed)`].filter(Boolean).join(" · ");
+    const locked = lockedColors(b);
+    const lockedPcs = locked.reduce((n, [, pcs]) => n + pcs, 0);
+    const reasons = Object.keys(LOCKED).filter((kind) => locked.some((l) => l[2] === kind)).map((kind) => LOCKED[kind]).join(", ");
+    const finishPcs = finishColors(b).reduce((n, [color, pcs]) => n + (per[color] ? 0 : pcs), 0);
+    const extras = [k.f && `${k.f} joint pieces (any color)`, finishPcs && `${finishPcs} special finish (kept unless swapped below)`,
+                    lockedPcs && (reasons === LOCKED.x ? `${lockedPcs} kept as designed` : `${lockedPcs} not swappable (${reasons})`)].filter(Boolean).join(" · ");
     return `<article class="card">
       ${thumb(b)}
       <div class="card-head"><span class="badge ${b.s}">${b.s}</span><span class="name">${esc(b.t)}</span>

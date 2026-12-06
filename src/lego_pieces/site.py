@@ -17,6 +17,7 @@ import csv
 import gzip
 import json
 import os
+import re
 import secrets
 from datetime import date
 from pathlib import Path
@@ -29,29 +30,36 @@ from lego_pieces import rebrickable, thumbs
 from lego_pieces.catalog import STUDENT_SCISSORS, load_catalog
 from lego_pieces.rebrickable import RebrickableCatalog
 from lego_pieces.recolor import INFEASIBLE, Pricing
-from lego_pieces.roles import accent_colors, is_fixed_color, is_fixed_part, is_neutral_color, lot_kind
+from lego_pieces.roles import accent_colors, is_fixed_part, is_neutral_color, lot_kind
 from lego_pieces.stock_kit import is_moving
 
 PASSPHRASE_FILE = Path("data/site-passphrase.txt")
 OUT = Path("docs/data.enc.json")
 THUMBS_OUT = Path("docs/thumbs.enc.json")
 ITERATIONS = 310_000
-KIND_CODES = {"visible": "v", "free": "f", "fixed": "x"}
+KIND_CODES = {"visible": "v", "free": "f"}
 
 
 def kind_code(lot, build, catalog, accents) -> str:
-    """v visible, f free (joint), x kept as designed, s special finish.
+    """How the website treats a lot's color.
 
-    "s" lots are kept as designed unless you choose a plain color for that finish on
-    one build (a pearl-gold shell, say). Only the finish is the reason they're kept:
-    tires, printed parts, rubber and parts without a BrickLink id stay "x".
+    v visible (swaps with its color group), f free (joint piece, any color),
+    s special finish (kept unless that build picks a plain color for it), and four
+    kinds that never swap, by reason so the page can say why:
+    n no BrickLink id, p printed, w tire or wheel, r rubber.
     """
     kind = lot_kind(lot, build, catalog, accents)
+    if kind != "fixed":
+        return KIND_CODES[kind]
     info = catalog.parts[lot]
-    if (kind == "fixed" and is_fixed_color(info.color_name) and "rubber" not in info.color_name.lower()
-            and not is_fixed_part(info.name) and not lot[0].startswith("ldraw:")):
-        return "s"
-    return KIND_CODES[kind]
+    name = info.name.lower()
+    if lot[0].startswith("ldraw:"):
+        return "n"
+    if is_fixed_part(info.name):
+        return "w" if re.search(r"\b(tire|tyre|wheel)\b", name) else "p"
+    if "rubber" in info.color_name.lower():
+        return "r"
+    return "s"
 
 
 def rgb_by_name(data_dir: Path = rebrickable.DATA_DIR) -> dict[str, str]:
