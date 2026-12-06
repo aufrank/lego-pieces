@@ -103,7 +103,7 @@ function colorsOfKind(b, kinds) {
   return [...pcs.entries()].sort((a, z) => z[1] - a[1]);
 }
 // Lots that never swap, and why. ("x" is the reason-less code older data files used.)
-const LOCKED = { w: "tires/wheels", p: "printed", r: "rubber", n: "not on BrickLink", x: "kept as designed" };
+const LOCKED = { w: "tires", p: "printed", r: "rubber", n: "not on BrickLink", x: "kept as designed" };
 const lockedLabel = (kind) => kind === "n" ? "not on BrickLink, CSV only" : kind === "x" ? LOCKED.x : `${LOCKED[kind]}, not swappable`;
 const visibleColors = (b) => colorsOfKind(b, "v");   // colors you can swap
 const finishColors = (b) => colorsOfKind(b, "s");    // special finishes: kept unless this build swaps them

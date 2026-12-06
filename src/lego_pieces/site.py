@@ -30,7 +30,7 @@ from lego_pieces import rebrickable, thumbs
 from lego_pieces.catalog import STUDENT_SCISSORS, load_catalog
 from lego_pieces.rebrickable import RebrickableCatalog
 from lego_pieces.recolor import INFEASIBLE, Pricing
-from lego_pieces.roles import accent_colors, is_fixed_part, is_neutral_color, lot_kind
+from lego_pieces.roles import accent_colors, is_fixed_color, is_neutral_color, lot_kind
 from lego_pieces.stock_kit import is_moving
 
 PASSPHRASE_FILE = Path("data/site-passphrase.txt")
@@ -46,7 +46,11 @@ def kind_code(lot, build, catalog, accents) -> str:
     v visible (swaps with its color group), f free (joint piece, any color),
     s special finish (kept unless that build picks a plain color for it), and four
     kinds that never swap, by reason so the page can say why:
-    n no BrickLink id, p printed, w tire or wheel, r rubber.
+    n no BrickLink id, w tire (or a wheel with a molded tire), p printed, r rubber.
+
+    Wheel rims are ordinary molded parts made in several colors, so here they swap with
+    their color group (the page keeps the designed color when a rim isn't made in the new
+    one). The command-line recolor still keeps them as designed.
     """
     kind = lot_kind(lot, build, catalog, accents)
     if kind != "fixed":
@@ -55,11 +59,13 @@ def kind_code(lot, build, catalog, accents) -> str:
     name = info.name.lower()
     if lot[0].startswith("ldraw:"):
         return "n"
-    if is_fixed_part(info.name):
-        return "w" if re.search(r"\b(tire|tyre|wheel)\b", name) else "p"
+    if re.search(r"\b(tire|tyre)\b", name):
+        return "w"
+    if "pattern" in name:
+        return "p"
     if "rubber" in info.color_name.lower():
         return "r"
-    return "s"
+    return "s" if is_fixed_color(info.color_name) else "v"
 
 
 def rgb_by_name(data_dir: Path = rebrickable.DATA_DIR) -> dict[str, str]:

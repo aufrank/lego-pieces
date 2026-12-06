@@ -146,7 +146,8 @@ python3 -m http.server 8765 --directory docs           # try it at http://localh
 
 Color swaps follow the same rules as `--recolor`: solids only swap with solids, transparents
 with transparents, joint pieces can be any color (bought in their most common color by
-default), and special finishes, tires and printed parts stay as designed. A special finish (pearl,
+default), and special finishes, tires and printed parts stay as designed (wheel rims swap like
+any other piece on the site). A special finish (pearl,
 metallic, chrome and the like) can be swapped for a plain color on one build at a time, from that
 build's card; all-builds swaps never touch it. When a part isn't
 made in the new color, it keeps its designed color, and the page lists those pieces. Speculative
